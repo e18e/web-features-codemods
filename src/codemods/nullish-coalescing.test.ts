@@ -61,9 +61,30 @@ describe('nullish-coalescing', () => {
       const result = apply({source});
       expect(result).toMatchSnapshot();
     });
+
+    it.each([
+      ['b || c', '(b || c)'],
+      ['b && c', '(b && c)'],
+      ['b ? 1 : 2', '(b ? 1 : 2)'],
+      ['(b = c)', '(b = c)'],
+      ['() => b', '(() => b)'],
+      ['b ?? c', 'b ?? c'],
+      ['b + c', 'b + c'],
+      ['b != null ? b : c', '(b != null ? b : c)']
+    ])('should wrap default in parens when needed: %s', (value, expected) => {
+      expect(apply({source: `const r = a != null ? a : ${value};`})).toBe(
+        `const r = a ?? ${expected};`
+      );
+    });
   });
 
   describe('if statement patterns', () => {
+    it('should skip if statements with an else branch', () => {
+      const source = `if (x == null) { x = 5 } else { y() }`;
+      expect(apply({source})).toBe(source);
+      expect(codemod.test({source}).hasMatch).toBe(false);
+    });
+
     it('should replace if statement with === null || === undefined', () => {
       const source = `
         if (x === null || x === undefined) { x = 5 }

@@ -1,4 +1,10 @@
-import {parse, Lang, type Edit, type NapiConfig} from '@ast-grep/napi';
+import {
+  parse,
+  Lang,
+  type Edit,
+  type NapiConfig,
+  type SgNode
+} from '@ast-grep/napi';
 import type {Options, CodeMod, TestResult} from '../shared.js';
 import {getRangeForNode} from '../typescript-utils.js';
 
@@ -17,6 +23,7 @@ const ternaryPatterns: NapiConfig = {
 
 const ifNullishAssignment: NapiConfig = {
   rule: {
+    not: {has: {kind: 'else_clause'}},
     any: [
       {
         pattern:
@@ -30,6 +37,24 @@ const ifNullishAssignment: NapiConfig = {
     ]
   }
 };
+
+// Expressions which `??` can't have on its right side without parentheses
+const looseKinds = new Set<string>([
+  'arrow_function',
+  'assignment_expression',
+  'augmented_assignment_expression',
+  'ternary_expression',
+  'yield_expression'
+]);
+
+function getDefaultText(node: SgNode): string {
+  const operator = node.field('operator')?.text();
+  const needsParens =
+    looseKinds.has(String(node.kind())) ||
+    operator === '||' ||
+    operator === '&&';
+  return needsParens ? `(${node.text()})` : node.text();
+}
 
 export const codemod: CodeMod = {
   test(options: Options): TestResult {
@@ -51,7 +76,9 @@ export const codemod: CodeMod = {
       const value = node.getMatch('VALUE');
       const defaultVal = node.getMatch('DEFAULT');
       if (value && defaultVal) {
-        const edit = node.replace(`${value.text()} ?? ${defaultVal.text()}`);
+        const edit = node.replace(
+          `${value.text()} ?? ${getDefaultText(defaultVal)}`
+        );
         edits.push(edit);
       }
     }
