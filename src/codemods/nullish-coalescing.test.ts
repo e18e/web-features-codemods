@@ -71,7 +71,7 @@ describe('nullish-coalescing', () => {
       ['b ?? c', 'b ?? c'],
       ['b + c', 'b + c'],
       ['b != null ? b : c', '(b != null ? b : c)']
-    ])('should keep the meaning of %s as the default', (value, expected) => {
+    ])('should wrap default in parens when needed: %s', (value, expected) => {
       expect(apply({source: `const r = a != null ? a : ${value};`})).toBe(
         `const r = a ?? ${expected};`
       );
@@ -79,7 +79,7 @@ describe('nullish-coalescing', () => {
   });
 
   describe('if statement patterns', () => {
-    it('should not change an if statement with an else branch', () => {
+    it('should skip if statements with an else branch', () => {
       const source = `if (x == null) { x = 5 } else { y() }`;
       expect(apply({source})).toBe(source);
       expect(codemod.test({source}).hasMatch).toBe(false);
