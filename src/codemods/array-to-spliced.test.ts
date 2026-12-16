@@ -54,6 +54,15 @@ describe('array-to-spliced', () => {
     );
   });
 
+  it('should remove each splice() when functions share a variable name', () => {
+    const getSource = (name: string) =>
+      `function ${name}() {\n  const c = a.slice();\n  c.splice(0, 1);\n  return c;\n}\n`;
+    const getExpected = (name: string) =>
+      `function ${name}() {\n  const c = a.toSpliced(0, 1);\n  \n  return c;\n}\n`;
+    const result = apply({source: getSource('f') + getSource('g')});
+    expect(result).toBe(getExpected('f') + getExpected('g'));
+  });
+
   describe('test', () => {
     it('should detect slice() followed by splice() pattern', () => {
       const source = `const copy = arr.slice();\ncopy.splice(0, 1);`;
