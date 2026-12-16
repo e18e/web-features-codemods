@@ -40,6 +40,29 @@ describe('spread-syntax', () => {
       expect(result).toMatchSnapshot();
     });
 
+    it.each([
+      ['() => Object.assign({}, a)', '() => ({...a})'],
+      ['() => Object.assign({}, a).b', '() => ({...a}).b'],
+      ['() => Object.assign({}, a) as T', '() => ({...a}) as T'],
+      ['Object.assign({}, a).b();', '({...a}).b();']
+    ])(
+      'should wrap the object in parens when needed: %s',
+      (source, expected) => {
+        expect(codemod.apply({source})).toBe(expected);
+      }
+    );
+
+    it.each([
+      ['() => [Object.assign({}, a)]', '() => [{...a}]'],
+      ['() => fn(Object.assign({}, a))', '() => fn({...a})'],
+      ['() => (Object.assign({}, a))', '() => ({...a})'],
+      ['() => { return Object.assign({}, a); }', '() => { return {...a}; }'],
+      ['(b = Object.assign({}, a)) => b', '(b = {...a}) => b'],
+      ['export default Object.assign({}, a);', 'export default {...a};']
+    ])('should not add extra parens: %s', (source, expected) => {
+      expect(codemod.apply({source})).toBe(expected);
+    });
+
     it('should not change Object.assign with non-empty first argument', () => {
       const source = `
         const mutated = Object.assign(target, source);
