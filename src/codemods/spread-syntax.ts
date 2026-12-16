@@ -1,4 +1,10 @@
-import {parse, Lang, type Edit, type NapiConfig} from '@ast-grep/napi';
+import {
+  parse,
+  Lang,
+  type Edit,
+  type NapiConfig,
+  type SgNode
+} from '@ast-grep/napi';
 import type {Options, CodeMod, TestResult} from '../shared.js';
 import {getRangeForNode} from '../typescript-utils.js';
 
@@ -26,6 +32,27 @@ const functionApplyRule: NapiConfig = {
     ]
   }
 };
+
+// A `{` at the start of an arrow function body or a statement opens a block
+function startsBlock(node: SgNode): boolean {
+  const start = node.range().start.index;
+  let current = node;
+  let parent = node.parent();
+  while (parent) {
+    if (parent.kind() === 'arrow_function') {
+      return parent.field('body')?.id() === current.id();
+    }
+    if (parent.range().start.index !== start) {
+      return false;
+    }
+    if (parent.kind() === 'expression_statement') {
+      return true;
+    }
+    current = parent;
+    parent = parent.parent();
+  }
+  return false;
+}
 
 export const codemod: CodeMod = {
   test(options: Options): TestResult {
@@ -70,8 +97,8 @@ export const codemod: CodeMod = {
 
       if (args.length > 0) {
         const spreadParts = args.map((arg) => `...${arg.text()}`);
-        const replacement = `{${spreadParts.join(', ')}}`;
-        edits.push(node.replace(replacement));
+        const object = `{${spreadParts.join(', ')}}`;
+        edits.push(node.replace(startsBlock(node) ? `(${object})` : object));
       }
     }
 
