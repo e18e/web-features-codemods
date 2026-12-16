@@ -1,4 +1,10 @@
-import {parse, Lang, type Edit, type NapiConfig} from '@ast-grep/napi';
+import {
+  parse,
+  Lang,
+  type Edit,
+  type NapiConfig,
+  type SgNode
+} from '@ast-grep/napi';
 import type {Options, CodeMod, TestResult} from '../shared.js';
 import {getRangeForNode} from '../typescript-utils.js';
 
@@ -7,6 +13,33 @@ const mathPowRule: NapiConfig = {
     pattern: 'Math.pow($BASE, $EXPONENT)'
   }
 };
+
+// Parents which bind tighter than `**`, or can't have it as an operand
+const parentKindsNeedingParens = new Set<string>([
+  'await_expression',
+  'call_expression',
+  'member_expression',
+  'non_null_expression',
+  'type_assertion',
+  'unary_expression'
+]);
+
+function needsParens(node: SgNode): boolean {
+  const parent = node.parent();
+  if (!parent) {
+    return false;
+  }
+  if (parent.kind() === 'binary_expression') {
+    return (
+      parent.field('operator')?.text() === '**' &&
+      parent.field('left')?.id() === node.id()
+    );
+  }
+  if (parent.kind() === 'subscript_expression') {
+    return parent.field('object')?.id() === node.id();
+  }
+  return parentKindsNeedingParens.has(String(parent.kind()));
+}
 
 export const codemod: CodeMod = {
   test(options: Options): TestResult {
@@ -38,7 +71,8 @@ export const codemod: CodeMod = {
         if (base && exponent) {
           const baseText = base.text();
           const exponentText = exponent.text();
-          const edit = node.replace(`(${baseText}) ** (${exponentText})`);
+          const power = `(${baseText}) ** (${exponentText})`;
+          const edit = node.replace(needsParens(node) ? `(${power})` : power);
           edits.push(edit);
         }
       }
