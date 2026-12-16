@@ -15,7 +15,7 @@ const mathPowRule: NapiConfig = {
 };
 
 // Parents which bind tighter than `**`, or can't have it as an operand
-const tightParentKinds = new Set<string>([
+const parentKindsNeedingParens = new Set<string>([
   'await_expression',
   'call_expression',
   'member_expression',
@@ -38,7 +38,7 @@ function needsParens(node: SgNode): boolean {
   if (parent.kind() === 'subscript_expression') {
     return parent.field('object')?.id() === node.id();
   }
-  return tightParentKinds.has(String(parent.kind()));
+  return parentKindsNeedingParens.has(String(parent.kind()));
 }
 
 export const codemod: CodeMod = {
