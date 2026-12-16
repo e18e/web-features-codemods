@@ -24,23 +24,6 @@ const arrayToSplicedRule: NapiConfig = {
   }
 };
 
-const createSpliceStatementRule = (name: string): NapiConfig => ({
-  rule: {
-    all: [
-      {
-        pattern: `${name}.splice($$$ARGS);`
-      },
-      {
-        follows: {
-          any: arrayClonePatterns.map((p) => ({
-            pattern: p.pattern.replace('$NAME', name)
-          }))
-        }
-      }
-    ]
-  }
-});
-
 export const codemod: CodeMod = {
   test(options: Options): TestResult {
     const ast = parse(Lang.TypeScript, options.source);
@@ -90,7 +73,7 @@ export const codemod: CodeMod = {
       );
       edits.push(replaceEdit);
 
-      const spliceStatement = root.find(createSpliceStatementRule(nameText));
+      const spliceStatement = node.next();
 
       if (spliceStatement) {
         const deleteEdit = spliceStatement.replace('');
