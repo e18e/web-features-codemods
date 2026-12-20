@@ -120,6 +120,95 @@ for (let i = 0; i < 5; i++) { arr.push(1); }`;
     expect(result).toBe(source);
   });
 
+  it.each([
+    'const arr = Array.from({length: 3}, () => []);',
+    'const arr = Array.from({length: 3}, () => ({}));',
+    'const arr = Array.from({length: 3}, () => {});',
+    'const arr = Array.from({length: 3}, () => { return 0; });',
+    'const arr = Array.from({length: 3}, () => Math.random());',
+    'const arr = Array.from({length: 3}, () => new Map());',
+    'const arr = Array.from({length: 3}, () => /a/g);',
+    'const arr = Array.from({length: 3}, () => () => 1);',
+    'const arr = Array.from({length: 3}, () => `item-${x}`);',
+    'const arr = Array.from({length: 3}, () => obj.prop);',
+    'const arr = Array.from({length: 3}, () => (id++, 0));',
+    'const arr = Array.from({length: 3}, () => [] as number[]);',
+    'const arr = Array.from({length: 3}, () => +foo);',
+    'const arr = [...Array(3)].map(() => id++);',
+    'const arr = [...Array(3)].map(() => ({}));',
+    'const arr = [...Array(3)].map(() => Math.random());',
+    'const arr = new Array(3);\nfor (let i = 0; i < arr.length; i++) { arr[i] = {}; }',
+    'const arr = new Array(3);\nfor (let i = 0; i < arr.length; i++) { arr[i] = Math.random(); }',
+    'const arr = [];\nfor (let i = 0; i < 3; i++) { arr.push([]); }',
+    'const arr = [];\nfor (let i = 0; i < 3; i++) { arr.push({}); }',
+    'const arr = [];\nfor (let i = 0; i < 3; i++) { arr.push(id++); }',
+    'const arr = [];\nfor (let i = 0; i < 3; i++) { arr.push(Math.random()); }'
+  ])('should skip non-constant fill values: %s', (source) => {
+    expect(apply({source})).toBe(source);
+    expect(codemod.test({source}).hasMatch).toBe(false);
+  });
+
+  it.each([
+    [
+      `const arr = Array.from({length: 3}, () => 'x');`,
+      `const arr = Array.from({length: 3}).fill('x');`
+    ],
+    [
+      'const arr = Array.from({length: 3}, () => `hello`);',
+      'const arr = Array.from({length: 3}).fill(`hello`);'
+    ],
+    [
+      'const arr = Array.from({length: 3}, () => true);',
+      'const arr = Array.from({length: 3}).fill(true);'
+    ],
+    [
+      'const arr = Array.from({length: 3}, () => null);',
+      'const arr = Array.from({length: 3}).fill(null);'
+    ],
+    [
+      'const arr = Array.from({length: 3}, () => undefined);',
+      'const arr = Array.from({length: 3}).fill(undefined);'
+    ],
+    [
+      'const arr = Array.from({length: 3}, () => -1);',
+      'const arr = Array.from({length: 3}).fill(-1);'
+    ],
+    [
+      'const arr = Array.from({length: 3}, () => void 0);',
+      'const arr = Array.from({length: 3}).fill(void 0);'
+    ],
+    [
+      'const arr = Array.from({length: 3}, () => defaultVal);',
+      'const arr = Array.from({length: 3}).fill(defaultVal);'
+    ],
+    [
+      'const arr = Array.from({length: 3}, () => (0));',
+      'const arr = Array.from({length: 3}).fill((0));'
+    ],
+    [
+      'const arr = Array.from({length: 3}, () => null as string | null);',
+      'const arr = Array.from({length: 3}).fill(null as string | null);'
+    ],
+    [
+      'const arr = [...Array(3)].map(() => foo);',
+      'const arr = Array(3).fill(foo);'
+    ],
+    [
+      'const arr = [];\nfor (let i = 0; i < n; i++) { arr.push(0); }',
+      'const arr = Array(n).fill(0);\n'
+    ]
+  ])('should transform constant fill values: %s', (source, expected) => {
+    expect(apply({source})).toBe(expected);
+    expect(codemod.test({source}).hasMatch).toBe(true);
+  });
+
+  it('should not falsely detect standalone array declarations without fill loops', () => {
+    expect(codemod.test({source: 'const arr = [];'}).hasMatch).toBe(false);
+    expect(codemod.test({source: 'const arr = new Array(5);'}).hasMatch).toBe(
+      false
+    );
+  });
+
   describe('test', () => {
     it('should detect Array.from with constant callback', () => {
       const source = `const arr = Array.from({length: 5}, () => 0);`;

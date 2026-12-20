@@ -38,7 +38,84 @@ const emptyArrayDeclarationRule: NapiConfig = {
   }
 };
 
-function transformArrayFrom(root: SgNode): Edit[] {
+const wrapperKinds = new Set<string>([
+  'parenthesized_expression',
+  'as_expression',
+  'satisfies_expression',
+  'non_null_expression'
+]);
+
+const primitiveLiteralKinds = new Set<string>([
+  'number',
+  'string',
+  'true',
+  'false',
+  'null',
+  'undefined'
+]);
+
+function unwrapExpression(node: SgNode): SgNode | null {
+  let current: SgNode | null = node;
+  while (current && wrapperKinds.has(String(current.kind()))) {
+    current =
+      current
+        .children()
+        .find(
+          (child) => child.isNamed() && String(child.kind()) !== 'comment'
+        ) ?? null;
+  }
+  return current;
+}
+
+function isPrimitiveLiteral(node: SgNode): boolean {
+  const unwrapped = unwrapExpression(node);
+  if (!unwrapped) return false;
+
+  const kind = String(unwrapped.kind());
+  if (primitiveLiteralKinds.has(kind)) return true;
+
+  return (
+    kind === 'template_string' &&
+    !unwrapped
+      .children()
+      .some((child) => String(child.kind()) === 'template_substitution')
+  );
+}
+
+// `fill()` evaluates its argument once and reuses the value across all slots,
+// so only transform primitive literals, plain identifiers, and pure constant
+// unary expressions.
+function isConstantValue(node: SgNode): boolean {
+  const unwrapped = unwrapExpression(node);
+  if (!unwrapped) return false;
+
+  const kind = String(unwrapped.kind());
+  if (isPrimitiveLiteral(unwrapped) || kind === 'identifier') return true;
+
+  if (kind === 'unary_expression') {
+    const operator = unwrapped.field('operator')?.text();
+    const arg = unwrapped.field('argument');
+    const unwrappedArg = arg ? unwrapExpression(arg) : null;
+    if (!operator || !unwrappedArg) return false;
+
+    if (operator === '-' || operator === '+') {
+      return (
+        String(unwrappedArg.kind()) === 'number' &&
+        !(operator === '+' && unwrappedArg.text().endsWith('n'))
+      );
+    }
+    if (operator === '!' || operator === 'void') {
+      return isPrimitiveLiteral(unwrappedArg);
+    }
+    if (operator === '~') {
+      return String(unwrappedArg.kind()) === 'number';
+    }
+  }
+
+  return false;
+}
+
+function transformArrayFrom(root: SgNode, matchedNodes?: SgNode[]): Edit[] {
   const edits: Edit[] = [];
 
   const arrayFromNodes = root.findAll(arrayFromRule);
@@ -46,7 +123,8 @@ function transformArrayFrom(root: SgNode): Edit[] {
   for (const node of arrayFromNodes) {
     const num = node.getMatch('NUM');
     const value = node.getMatch('VALUE');
-    if (num && value) {
+    if (num && value && isConstantValue(value)) {
+      matchedNodes?.push(node);
       const edit = node.replace(
         `Array.from({length: ${num.text()}}).fill(${value.text()})`
       );
@@ -57,7 +135,7 @@ function transformArrayFrom(root: SgNode): Edit[] {
   return edits;
 }
 
-function transformSpreadMap(root: SgNode): Edit[] {
+function transformSpreadMap(root: SgNode, matchedNodes?: SgNode[]): Edit[] {
   const edits: Edit[] = [];
 
   const spreadMapNodes = root.findAll(spreadMapRule);
@@ -65,7 +143,8 @@ function transformSpreadMap(root: SgNode): Edit[] {
   for (const node of spreadMapNodes) {
     const num = node.getMatch('NUM');
     const value = node.getMatch('VALUE');
-    if (num && value) {
+    if (num && value && isConstantValue(value)) {
+      matchedNodes?.push(node);
       const edit = node.replace(`Array(${num.text()}).fill(${value.text()})`);
       edits.push(edit);
     }
@@ -74,7 +153,10 @@ function transformSpreadMap(root: SgNode): Edit[] {
   return edits;
 }
 
-function transformArrayDeclarations(root: SgNode): Edit[] {
+function transformArrayDeclarations(
+  root: SgNode,
+  matchedNodes?: SgNode[]
+): Edit[] {
   const edits: Edit[] = [];
 
   const arrayDeclarations = root.findAll(arrayDeclarationRule);
@@ -100,7 +182,7 @@ function transformArrayDeclarations(root: SgNode): Edit[] {
 
     const inc = forLoop.getMatch('INC');
     const value = forLoop.getMatch('VALUE');
-    if (!inc || !value) continue;
+    if (!inc || !value || !isConstantValue(value)) continue;
 
     const incName = inc.text();
     const valueText = value.text();
@@ -108,9 +190,10 @@ function transformArrayDeclarations(root: SgNode): Edit[] {
     const incNameRegex = new RegExp(`\\b${incName}\\b`);
 
     if (arrayNameRegex.test(valueText) || incNameRegex.test(valueText)) {
-      break;
+      continue;
     }
 
+    matchedNodes?.push(declNode);
     const declEdit = declNode.replace(
       `${arrayName} = new Array(${arraySize}).fill(${valueText})`
     );
@@ -123,7 +206,10 @@ function transformArrayDeclarations(root: SgNode): Edit[] {
   return edits;
 }
 
-function transformEmptyArrayDeclarations(root: SgNode): Edit[] {
+function transformEmptyArrayDeclarations(
+  root: SgNode,
+  matchedNodes?: SgNode[]
+): Edit[] {
   const edits: Edit[] = [];
 
   const emptyArrayDeclarations = root.findAll(emptyArrayDeclarationRule);
@@ -148,7 +234,7 @@ function transformEmptyArrayDeclarations(root: SgNode): Edit[] {
     const inc = forLoop.getMatch('INC');
     const num = forLoop.getMatch('NUM');
     const value = forLoop.getMatch('VALUE');
-    if (!inc || !num || !value) continue;
+    if (!inc || !num || !value || !isConstantValue(value)) continue;
 
     const incName = inc.text();
     const valueText = value.text();
@@ -159,6 +245,7 @@ function transformEmptyArrayDeclarations(root: SgNode): Edit[] {
       continue;
     }
 
+    matchedNodes?.push(declNode);
     const declEdit = declNode.replace(
       `${arrayName} = Array(${num.text()}).fill(${valueText})`
     );
@@ -176,11 +263,14 @@ export const codemod: CodeMod = {
     const ast = parse(Lang.TypeScript, options.source);
     const root = ast.root();
 
-    const node =
-      root.find(arrayFromRule) ??
-      root.find(spreadMapRule) ??
-      root.find(arrayDeclarationRule) ??
-      root.find(emptyArrayDeclarationRule);
+    const matchedNodes: SgNode[] = [];
+    if (matchedNodes.length === 0) transformArrayFrom(root, matchedNodes);
+    if (matchedNodes.length === 0) transformSpreadMap(root, matchedNodes);
+    if (matchedNodes.length === 0)
+      transformArrayDeclarations(root, matchedNodes);
+    if (matchedNodes.length === 0)
+      transformEmptyArrayDeclarations(root, matchedNodes);
+    const node = matchedNodes[0];
     return node
       ? {hasMatch: true, range: getRangeForNode(node)}
       : {hasMatch: false};
